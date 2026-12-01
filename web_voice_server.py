@@ -1,8 +1,10 @@
 import asyncio
+import base64
 import contextlib
 import functools
 import logging
 import os
+import secrets
 import time
 import uuid
 from pathlib import Path
@@ -14,8 +16,9 @@ import jwt
 import requests
 import uvicorn
 from starlette.applications import Starlette
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -34,10 +37,18 @@ logger = logging.getLogger("jarvis.web_voice_server")
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
-HOST = "127.0.0.1"
-PORT = int(os.getenv("VOICE_UI_PORT", "8000"))
+
+
+def _resolve_port() -> int:
+    raw_port = (os.getenv("PORT") or os.getenv("VOICE_UI_PORT") or "8000").strip()
+    return int(raw_port)
+
+
+HOST = (os.getenv("HOST") or "0.0.0.0").strip()
+PORT = _resolve_port()
 BROWSER_TOKEN_TTL_SECONDS = 3600
 ALLOWED_LOCAL_HOSTS = {"127.0.0.1", "localhost"}
+BASIC_AUTH_CHALLENGE = 'Basic realm="Jarvis Voice Assistant"'
 
 
 def _configure_gemini_ws_happy_eyeballs(delay_seconds: float = 0.25) -> None:
@@ -59,28 +70,200 @@ def _configure_gemini_ws_happy_eyeballs(delay_seconds: float = 0.25) -> None:
 _configure_gemini_ws_happy_eyeballs()
 
 
-def _is_allowed_local_request(request: Request) -> bool:
-    """Restrict requests to same-origin local loopback hosts."""
+def _default_port_for_scheme(scheme: str) -> Optional[int]:
+    if scheme == "https":
+        return 443
+    if scheme == "http":
+        return 80
+    return None
+
+
+def _is_production_env() -> bool:
+    if (os.getenv("PUBLIC_ORIGIN") or "").strip() or (os.getenv("ALLOWED_HOSTS") or "").strip():
+        return True
+    if (os.getenv("PORT") or "").strip():
+        return True
+    for marker in (
+        "RENDER",
+        "RAILWAY_ENVIRONMENT",
+        "RAILWAY_PUBLIC_DOMAIN",
+        "FLY_APP_NAME",
+        "K_SERVICE",
+    ):
+        if (os.getenv(marker) or "").strip():
+            return True
+    env_name = (os.getenv("APP_ENV") or os.getenv("ENVIRONMENT") or "").strip().lower()
+    return env_name in {"prod", "production"}
+
+
+def _get_public_origin_spec() -> Optional[tuple[str, str, int]]:
+    raw_origin = (os.getenv("PUBLIC_ORIGIN") or "").strip().rstrip("/")
+    if not raw_origin:
+        return None
+    parsed = urlparse(raw_origin)
+    scheme = (parsed.scheme or "").lower()
+    hostname = (parsed.hostname or "").lower()
+    if scheme not in {"http", "https"} or not hostname:
+        return None
+    port = parsed.port if parsed.port is not None else _default_port_for_scheme(scheme)
+    if port is None:
+        return None
+    return scheme, hostname, port
+
+
+def _get_allowed_host_entries() -> dict[str, Optional[int]]:
+    entries: dict[str, Optional[int]] = {}
+    raw_hosts = (os.getenv("ALLOWED_HOSTS") or "").strip()
+    for item in raw_hosts.split(","):
+        token = item.strip()
+        if not token:
+            continue
+        parsed = urlparse(f"http://{token}")
+        hostname = (parsed.hostname or "").lower()
+        if hostname:
+            entries[hostname] = parsed.port
+    return entries
+
+
+def _is_allowed_request(request: Request) -> bool:
+    """Restrict requests to configured public HTTPS origins/hosts or local loopback hosts."""
     host_header = (request.headers.get("host") or "").strip()
-    parsed_host = urlparse(f"http://{host_header}")
-    if parsed_host.hostname not in ALLOWED_LOCAL_HOSTS:
+    if not host_header or any(ch in host_header for ch in ("/", "\\", "@", " ")):
         return False
-    if parsed_host.port is not None and parsed_host.port != PORT:
+
+    parsed_host = urlparse(f"http://{host_header}")
+    if parsed_host.username or parsed_host.password or parsed_host.path or parsed_host.query:
+        return False
+
+    req_hostname = (parsed_host.hostname or "").lower()
+    req_port = parsed_host.port
+    if not req_hostname:
+        return False
+
+    active_port = _resolve_port()
+    public_origin = _get_public_origin_spec()
+    allowed_hosts = _get_allowed_host_entries()
+
+    is_local_host = req_hostname in ALLOWED_LOCAL_HOSTS and (
+        req_port is None or req_port == active_port
+    )
+    is_public_origin_host = (
+        public_origin is not None
+        and req_hostname == public_origin[1]
+        and (req_port is None or req_port == public_origin[2])
+    )
+    is_explicit_allowed_host = req_hostname in allowed_hosts and (
+        req_port is None
+        or (
+            allowed_hosts[req_hostname] is not None
+            and req_port == allowed_hosts[req_hostname]
+        )
+        or (allowed_hosts[req_hostname] is None and req_port in {80, 443})
+    )
+
+    if not (is_local_host or is_public_origin_host or is_explicit_allowed_host):
         return False
 
     origin = (request.headers.get("origin") or "").strip()
     if origin:
         parsed_origin = urlparse(origin)
-        if parsed_origin.hostname not in ALLOWED_LOCAL_HOSTS:
+        orig_scheme = (parsed_origin.scheme or "").lower()
+        orig_host = (parsed_origin.hostname or "").lower()
+        if (
+            orig_scheme not in {"http", "https"}
+            or not orig_host
+            or parsed_origin.path not in {"", "/"}
+            or parsed_origin.query
+            or parsed_origin.fragment
+            or parsed_origin.username
+            or parsed_origin.password
+        ):
             return False
-        if parsed_origin.port != PORT:
+
+        if orig_host != req_hostname:
             return False
+
+        orig_effective_port = (
+            parsed_origin.port
+            if parsed_origin.port is not None
+            else _default_port_for_scheme(orig_scheme)
+        )
+
+        if is_public_origin_host and public_origin is not None:
+            if orig_scheme != public_origin[0] or orig_effective_port != public_origin[2]:
+                return False
+        elif is_explicit_allowed_host:
+            expected_port = (
+                allowed_hosts[req_hostname]
+                if allowed_hosts[req_hostname] is not None
+                else 443
+            )
+            if orig_scheme != "https" or orig_effective_port != expected_port:
+                return False
+        elif is_local_host:
+            if orig_scheme != "http" or orig_effective_port != active_port:
+                return False
 
     sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
     if sec_fetch_site and sec_fetch_site not in {"same-origin", "none"}:
         return False
 
     return True
+
+
+def _get_configured_basic_credentials() -> tuple[str, str]:
+    username = os.getenv("ACCESS_USERNAME") or ""
+    password = os.getenv("ACCESS_PASSWORD") or ""
+    return username, password
+
+
+def _unauthorized_response(is_api: bool) -> Response:
+    headers = {"WWW-Authenticate": BASIC_AUTH_CHALLENGE}
+    if is_api:
+        return JSONResponse({"error": "Unauthorized"}, status_code=401, headers=headers)
+    return Response("Unauthorized", status_code=401, headers=headers)
+
+
+def _authorize_request(request: Request) -> Optional[Response]:
+    """Validate HTTP Basic Auth credentials; fail safely if production credentials are missing."""
+    expected_user, expected_pass = _get_configured_basic_credentials()
+    is_api = request.url.path.startswith("/api/")
+
+    if not expected_user or not expected_pass:
+        if expected_user or expected_pass or _is_production_env():
+            return JSONResponse(
+                {"error": "Server authentication is not configured."},
+                status_code=503,
+            )
+        return None
+
+    auth_header = (request.headers.get("authorization") or "").strip()
+    scheme, sep, encoded = auth_header.partition(" ")
+    if not sep or scheme.lower() != "basic" or not encoded.strip():
+        return _unauthorized_response(is_api)
+
+    try:
+        decoded_bytes = base64.b64decode(encoded.strip(), validate=True)
+        decoded_text = decoded_bytes.decode("utf-8")
+    except Exception:
+        return _unauthorized_response(is_api)
+
+    provided_user, colon, provided_pass = decoded_text.partition(":")
+    if not colon:
+        return _unauthorized_response(is_api)
+
+    user_ok = secrets.compare_digest(
+        provided_user.encode("utf-8"),
+        expected_user.encode("utf-8"),
+    )
+    pass_ok = secrets.compare_digest(
+        provided_pass.encode("utf-8"),
+        expected_pass.encode("utf-8"),
+    )
+    if not (user_ok and pass_ok):
+        return _unauthorized_response(is_api)
+
+    return None
 
 
 def _mint_browser_rtc_token(
@@ -126,6 +309,10 @@ def _create_videosdk_room_sync(server_token: str) -> str:
     return room_id
 
 
+class SessionAlreadyActiveError(RuntimeError):
+    """Raised when a browser tries to start a session while one is already active."""
+
+
 class DirectAgentManager:
     """Manages a single direct-mode agent session inside Uvicorn's event loop."""
 
@@ -133,9 +320,14 @@ class DirectAgentManager:
         self._lock = asyncio.Lock()
         self._task: Optional[asyncio.Task] = None
         self._ctx: Optional[JobContext] = None
-        self._room_id: Optional[str] = (os.getenv("VIDEOSDK_ROOM_ID") or "").strip() or None
+        self._configured_room_id: Optional[str] = (
+            os.getenv("VIDEOSDK_ROOM_ID") or ""
+        ).strip() or None
+        self._room_id: Optional[str] = self._configured_room_id
 
     async def _resolve_room_id(self) -> str:
+        if self._configured_room_id:
+            return self._configured_room_id
         if self._room_id:
             return self._room_id
 
@@ -165,6 +357,7 @@ class DirectAgentManager:
         if self._task is task:
             self._task = None
             self._ctx = None
+            self._room_id = self._configured_room_id
         if task.cancelled():
             return
         exc = task.exception()
@@ -173,6 +366,9 @@ class DirectAgentManager:
 
     async def start_for_browser(self) -> tuple[str, str, str]:
         async with self._lock:
+            if self._task is not None and not self._task.done():
+                raise SessionAlreadyActiveError("A voice session is already active.")
+
             await self._stop_unlocked()
 
             room_id = await self._resolve_room_id()
@@ -248,6 +444,8 @@ class DirectAgentManager:
             except Exception:
                 logger.exception("Error while waiting for agent task cleanup")
 
+        self._room_id = self._configured_room_id
+
     async def stop(self) -> None:
         async with self._lock:
             await self._stop_unlocked()
@@ -256,16 +454,22 @@ class DirectAgentManager:
 agent_manager = DirectAgentManager()
 
 
+async def healthz(_: Request) -> JSONResponse:
+    return JSONResponse({"status": "ok"}, status_code=200)
+
+
 async def index(_: Request) -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 
 async def create_session(request: Request) -> JSONResponse:
-    if not _is_allowed_local_request(request):
+    if not _is_allowed_request(request):
         return JSONResponse({"error": "Forbidden"}, status_code=403)
 
     try:
         room_id, token, participant_id = await agent_manager.start_for_browser()
+    except SessionAlreadyActiveError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=409)
     except Exception as exc:
         logger.exception("Failed to initialize voice session")
         return JSONResponse(
@@ -283,7 +487,7 @@ async def create_session(request: Request) -> JSONResponse:
 
 
 async def disconnect_session(request: Request) -> JSONResponse:
-    if not _is_allowed_local_request(request):
+    if not _is_allowed_request(request):
         return JSONResponse({"error": "Forbidden"}, status_code=403)
 
     await agent_manager.stop()
@@ -292,6 +496,16 @@ async def disconnect_session(request: Request) -> JSONResponse:
 
 @contextlib.asynccontextmanager
 async def lifespan(_: Starlette):
+    expected_user, expected_pass = _get_configured_basic_credentials()
+    if bool(expected_user) != bool(expected_pass):
+        raise RuntimeError(
+            "Both ACCESS_USERNAME and ACCESS_PASSWORD must be configured together."
+        )
+    if _is_production_env() and (not expected_user or not expected_pass):
+        raise RuntimeError(
+            "ACCESS_USERNAME and ACCESS_PASSWORD must be configured in production."
+        )
+
     try:
         yield
     finally:
@@ -300,6 +514,7 @@ async def lifespan(_: Starlette):
 
 app = Starlette(
     routes=[
+        Route("/healthz", healthz, methods=["GET"]),
         Route("/", index, methods=["GET"]),
         Route("/api/session", create_session, methods=["POST"]),
         Route("/api/disconnect", disconnect_session, methods=["POST"]),
@@ -309,5 +524,22 @@ app = Starlette(
 )
 
 
+async def enforce_origin_and_auth(request: Request, call_next):
+    if request.url.path == "/healthz" and request.method in {"GET", "HEAD"}:
+        return await call_next(request)
+
+    if not _is_allowed_request(request):
+        return JSONResponse({"error": "Forbidden"}, status_code=403)
+
+    auth_response = _authorize_request(request)
+    if auth_response is not None:
+        return auth_response
+
+    return await call_next(request)
+
+
+app.add_middleware(BaseHTTPMiddleware, dispatch=enforce_origin_and_auth)
+
+
 if __name__ == "__main__":
-    uvicorn.run(app, host=HOST, port=PORT, log_level="info")
+    uvicorn.run(app, host=HOST, port=PORT, proxy_headers=True, log_level="info")

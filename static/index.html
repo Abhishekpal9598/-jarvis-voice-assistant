@@ -3,141 +3,589 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Jarvis Voice Interface</title>
+  <title>J.A.R.V.I.S — Voice Interface</title>
   <style>
     :root {
       color-scheme: dark;
-      --bg: #0b1020;
-      --panel: #131b31;
-      --border: #273356;
-      --text: #e8eefc;
-      --muted: #9aa8cc;
-      --accent: #4f7cff;
-      --danger: #d9534f;
-      --ok: #37b26c;
+      --bg-deep: #050814;
+      --bg-radial: #0b132b;
+      --dock-bg: rgba(11, 17, 36, 0.72);
+      --dock-border: rgba(125, 162, 255, 0.18);
+      --surface: rgba(20, 30, 60, 0.76);
+      --surface-hover: rgba(30, 44, 86, 0.9);
+      --text: #eaf0ff;
+      --muted: #8ea0c8;
+      --cyan: #22d3ee;
+      --cyan-dim: rgba(34, 211, 238, 0.25);
+      --purple: #a855f7;
+      --purple-dim: rgba(168, 85, 247, 0.26);
+      --ok: #34d399;
+      --danger: #f87171;
+      --danger-bg: rgba(248, 113, 113, 0.14);
+      --danger-border: rgba(248, 113, 113, 0.42);
+      --audio-level: 0;
     }
-    * { box-sizing: border-box; }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
     body {
       margin: 0;
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      background: var(--bg);
+      min-height: 100%;
+    }
+
+    body {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: clamp(14px, 3vw, 28px);
+      background:
+        radial-gradient(circle at 50% 42%, rgba(34, 211, 238, 0.08) 0%, transparent 42%),
+        radial-gradient(circle at 52% 46%, rgba(168, 85, 247, 0.09) 0%, transparent 52%),
+        radial-gradient(ellipse at top, var(--bg-radial) 0%, var(--bg-deep) 74%);
       color: var(--text);
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      padding: 24px;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      overflow-x: hidden;
     }
-    .card {
+
+    .hud-header {
       width: 100%;
-      max-width: 420px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 24px;
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
-    }
-    h1 {
-      margin: 0 0 8px;
-      font-size: 1.35rem;
-      font-weight: 600;
-    }
-    .subtitle {
-      margin: 0 0 20px;
-      color: var(--muted);
-      font-size: 0.92rem;
-    }
-    .status-row {
+      max-width: 1120px;
+      margin: 0 auto;
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 12px 14px;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      background: rgba(255, 255, 255, 0.02);
-      margin-bottom: 18px;
-      font-size: 0.95rem;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 6px 4px;
     }
-    .dot {
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand-mark {
       width: 10px;
       height: 10px;
       border-radius: 50%;
-      background: var(--muted);
+      background: linear-gradient(135deg, var(--cyan), var(--purple));
+      box-shadow: 0 0 12px rgba(34, 211, 238, 0.65);
       flex: 0 0 auto;
     }
-    .dot.connected { background: var(--ok); }
-    .dot.connecting { background: var(--accent); }
-    .dot.error { background: var(--danger); }
-    .controls {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
     }
-    button {
-      appearance: none;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 11px 14px;
-      font-size: 0.95rem;
-      font-weight: 600;
+
+    .brand-title {
+      margin: 0;
+      font-size: clamp(0.95rem, 2vw, 1.12rem);
+      font-weight: 700;
+      letter-spacing: 0.28em;
       color: var(--text);
-      background: #1b2544;
-      cursor: pointer;
     }
-    button.primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
+
+    .brand-subtitle {
+      margin: 0;
+      font-size: 0.76rem;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    button.danger {
-      background: rgba(217, 83, 79, 0.16);
-      border-color: rgba(217, 83, 79, 0.5);
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--dock-border);
+      background: rgba(11, 17, 36, 0.66);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-size: 0.84rem;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+      max-width: 100%;
     }
-    button.wide {
-      grid-column: 1 / -1;
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex: 0 0 auto;
+      transition: background-color 0.25s ease, box-shadow 0.25s ease;
     }
-    button:disabled,
-    select:disabled {
+
+    .dot.connected {
+      background: var(--ok);
+      box-shadow: 0 0 10px rgba(52, 211, 153, 0.7);
+    }
+
+    .dot.connecting {
+      background: var(--cyan);
+      box-shadow: 0 0 10px rgba(34, 211, 238, 0.75);
+    }
+
+    .dot.error {
+      background: var(--danger);
+      box-shadow: 0 0 10px rgba(248, 113, 113, 0.75);
+    }
+
+    .orb-stage {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: clamp(16px, 4vh, 36px) 0;
+      min-height: 260px;
+    }
+
+    .orb-shell {
+      position: relative;
+      width: clamp(190px, 34vmin, 290px);
+      height: clamp(190px, 34vmin, 290px);
+      display: grid;
+      place-items: center;
+      --orb-scale: calc(1 + var(--audio-level) * 0.14);
+      --glow-alpha: calc(0.28 + var(--audio-level) * 0.45);
+    }
+
+    .orb-ambient {
+      position: absolute;
+      inset: -16%;
+      border-radius: 50%;
+      background: radial-gradient(
+        circle,
+        rgba(34, 211, 238, 0.22) 0%,
+        rgba(168, 85, 247, 0.18) 44%,
+        transparent 72%
+      );
+      filter: blur(22px);
+      opacity: var(--glow-alpha);
+      transform: scale(calc(0.96 + var(--audio-level) * 0.18));
+      transition: opacity 0.25s ease, transform 0.08s linear;
+      pointer-events: none;
+    }
+
+    .orb-ring {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      transition: border-color 0.35s ease, opacity 0.35s ease, transform 0.14s ease-out;
+    }
+
+    .orb-ring--outer {
+      inset: 2%;
+      border: 1px solid rgba(34, 211, 238, 0.24);
+      box-shadow: inset 0 0 24px rgba(168, 85, 247, 0.08);
+      animation: orbit-cw 22s linear infinite;
+    }
+
+    .orb-ring--outer::before {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      border-radius: 50%;
+      border: 1.5px solid transparent;
+      border-top-color: rgba(34, 211, 238, 0.72);
+      border-right-color: rgba(168, 85, 247, 0.45);
+    }
+
+    .orb-ring--inner {
+      inset: 12%;
+      border: 1px dashed rgba(168, 85, 247, 0.28);
+      animation: orbit-ccw 15s linear infinite;
+    }
+
+    .orb-ring--pulse {
+      inset: 20%;
+      border: 1px solid rgba(34, 211, 238, 0.18);
+      transform: scale(calc(1 + var(--audio-level) * 0.22));
+      opacity: calc(0.35 + var(--audio-level) * 0.55);
+    }
+
+    .orb-core {
+      position: relative;
+      width: 56%;
+      height: 56%;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.55) 0%, transparent 28%),
+        radial-gradient(circle at 38% 36%, rgba(34, 211, 238, 0.85) 0%, rgba(99, 102, 241, 0.65) 48%, rgba(168, 85, 247, 0.48) 82%, rgba(12, 18, 42, 0.9) 100%);
+      box-shadow:
+        0 0 32px rgba(34, 211, 238, 0.34),
+        0 0 64px rgba(168, 85, 247, 0.26),
+        inset 0 0 24px rgba(255, 255, 255, 0.22);
+      transform: scale(var(--orb-scale));
+      transition: transform 0.08s linear, box-shadow 0.3s ease, filter 0.3s ease, opacity 0.3s ease;
+    }
+
+    .orb-core::after {
+      content: "";
+      position: absolute;
+      inset: 14%;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.14) 0%, transparent 68%);
+    }
+
+    .orb-shell[data-state="idle"] .orb-core {
+      opacity: 0.72;
+      animation: breathe-idle 4.8s ease-in-out infinite;
+    }
+
+    .orb-shell[data-state="idle"] .orb-ring--outer,
+    .orb-shell[data-state="idle"] .orb-ring--inner {
       opacity: 0.45;
-      cursor: not-allowed;
     }
+
+    .orb-shell[data-state="connecting"] .orb-ring--outer {
+      animation-duration: 3.4s;
+      border-color: rgba(34, 211, 238, 0.45);
+    }
+
+    .orb-shell[data-state="connecting"] .orb-ring--inner {
+      animation-duration: 2.6s;
+      border-color: rgba(168, 85, 247, 0.55);
+    }
+
+    .orb-shell[data-state="connecting"] .orb-core {
+      animation: breathe-idle 1.4s ease-in-out infinite;
+    }
+
+    .orb-shell[data-state="listening"] .orb-ring--outer::before {
+      border-top-color: var(--cyan);
+      border-right-color: rgba(34, 211, 238, 0.5);
+    }
+
+    .orb-shell[data-state="listening"] .orb-core {
+      box-shadow:
+        0 0 38px rgba(34, 211, 238, 0.55),
+        0 0 72px rgba(99, 102, 241, 0.3),
+        inset 0 0 26px rgba(255, 255, 255, 0.28);
+    }
+
+    .orb-shell[data-state="thinking"] .orb-ring--outer {
+      animation-duration: 5.5s;
+    }
+
+    .orb-shell[data-state="thinking"] .orb-ring--inner {
+      animation-duration: 3.8s;
+      border-color: rgba(168, 85, 247, 0.65);
+    }
+
+    .orb-shell[data-state="thinking"] .orb-core {
+      filter: saturate(1.2);
+      animation: thinking-pulse 1.8s ease-in-out infinite;
+      box-shadow:
+        0 0 36px rgba(168, 85, 247, 0.5),
+        0 0 68px rgba(34, 211, 238, 0.34),
+        inset 0 0 24px rgba(255, 255, 255, 0.25);
+    }
+
+    .orb-shell[data-state="speaking"] .orb-ring--outer::before {
+      border-top-color: var(--purple);
+      border-right-color: var(--cyan);
+    }
+
+    .orb-shell[data-state="speaking"] .orb-ring--outer {
+      animation-duration: 8s;
+    }
+
+    .orb-shell[data-state="speaking"] .orb-core {
+      box-shadow:
+        0 0 46px rgba(168, 85, 247, 0.62),
+        0 0 84px rgba(34, 211, 238, 0.48),
+        inset 0 0 28px rgba(255, 255, 255, 0.34);
+    }
+
+    .orb-shell[data-state="muted"] .orb-core {
+      opacity: 0.42;
+      filter: grayscale(0.45);
+      box-shadow: 0 0 18px rgba(142, 160, 200, 0.18);
+    }
+
+    .orb-shell[data-state="muted"] .orb-ring--outer,
+    .orb-shell[data-state="muted"] .orb-ring--inner {
+      animation-play-state: paused;
+      opacity: 0.28;
+    }
+
+    .orb-shell[data-state="error"] .orb-core {
+      background:
+        radial-gradient(circle at 38% 36%, rgba(248, 113, 113, 0.85) 0%, rgba(168, 85, 247, 0.45) 60%, rgba(12, 18, 42, 0.92) 100%);
+      box-shadow:
+        0 0 34px rgba(248, 113, 113, 0.48),
+        inset 0 0 20px rgba(255, 255, 255, 0.18);
+    }
+
+    .orb-shell[data-state="error"] .orb-ring--outer::before {
+      border-top-color: var(--danger);
+      border-right-color: rgba(248, 113, 113, 0.45);
+    }
+
+    .phase-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(125, 162, 255, 0.18);
+      background: rgba(11, 17, 36, 0.56);
+      font-size: 0.74rem;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .phase-badge[data-state="listening"] {
+      color: var(--cyan);
+      border-color: rgba(34, 211, 238, 0.35);
+    }
+
+    .phase-badge[data-state="thinking"] {
+      color: #d8b4fe;
+      border-color: rgba(168, 85, 247, 0.4);
+    }
+
+    .phase-badge[data-state="speaking"] {
+      color: #f0abfc;
+      border-color: rgba(168, 85, 247, 0.5);
+    }
+
+    .phase-badge[data-state="connecting"] {
+      color: var(--cyan);
+      border-color: rgba(34, 211, 238, 0.3);
+    }
+
+    .phase-badge[data-state="error"] {
+      color: var(--danger);
+      border-color: var(--danger-border);
+    }
+
+    .control-dock {
+      width: 100%;
+      max-width: 560px;
+      margin: 0 auto;
+      padding: 16px 18px;
+      border-radius: 18px;
+      border: 1px solid var(--dock-border);
+      background: var(--dock-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow:
+        0 20px 50px rgba(0, 0, 0, 0.48),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
     .field {
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
+
     .field label {
       display: block;
       margin-bottom: 6px;
-      font-size: 0.84rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
       color: var(--muted);
     }
+
     select {
       width: 100%;
       appearance: none;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
-      font-size: 0.92rem;
+      -webkit-appearance: none;
+      border: 1px solid rgba(125, 162, 255, 0.22);
+      border-radius: 11px;
+      padding: 10px 38px 10px 12px;
+      font-size: 0.9rem;
       color: var(--text);
-      background: #1b2544;
+      background-color: var(--surface);
+      background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+        linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+      background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%;
+      background-size: 5px 5px, 5px 5px;
+      background-repeat: no-repeat;
       cursor: pointer;
+      transition: border-color 0.2s ease, background-color 0.2s ease;
     }
+
+    select:hover:not(:disabled) {
+      border-color: rgba(34, 211, 238, 0.45);
+      background-color: var(--surface-hover);
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid rgba(125, 162, 255, 0.22);
+      border-radius: 11px;
+      padding: 11px 14px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--surface);
+      cursor: pointer;
+      transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.12s ease, box-shadow 0.2s ease;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: rgba(34, 211, 238, 0.45);
+    }
+
+    button:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    button.primary {
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.9), rgba(147, 51, 234, 0.88));
+      border-color: rgba(34, 211, 238, 0.55);
+      color: #ffffff;
+      box-shadow: 0 6px 20px rgba(34, 211, 238, 0.18);
+    }
+
+    button.primary:hover:not(:disabled) {
+      filter: brightness(1.08);
+      box-shadow: 0 8px 24px rgba(168, 85, 247, 0.28);
+    }
+
+    button.danger {
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+      color: #fecaca;
+    }
+
+    button.danger:hover:not(:disabled) {
+      background: rgba(248, 113, 113, 0.24);
+      border-color: rgba(248, 113, 113, 0.65);
+    }
+
+    button:focus-visible,
+    select:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+
+    button:disabled,
+    select:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
     .meta {
-      margin-top: 14px;
-      font-size: 0.84rem;
+      margin-top: 12px;
+      font-size: 0.8rem;
       color: var(--muted);
       min-height: 1.2em;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+
+    @keyframes orbit-cw {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes orbit-ccw {
+      from { transform: rotate(360deg); }
+      to { transform: rotate(0deg); }
+    }
+
+    @keyframes breathe-idle {
+      0%, 100% { transform: scale(0.98); }
+      50% { transform: scale(1.03); }
+    }
+
+    @keyframes thinking-pulse {
+      0%, 100% { transform: scale(0.97); opacity: 0.88; }
+      50% { transform: scale(1.05); opacity: 1; }
+    }
+
+    @media (max-width: 560px) {
+      .hud-header {
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .status-pill {
+        width: 100%;
+        justify-content: center;
+      }
+
+      .controls {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      #micBtn {
+        grid-column: 1 / -1;
+      }
+
+      .control-dock {
+        padding: 14px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .orb-ring--outer,
+      .orb-ring--inner,
+      .orb-core {
+        animation: none !important;
+        transition: opacity 0.2s ease !important;
+      }
     }
   </style>
 </head>
 <body>
-  <main class="card">
-    <h1>Jarvis Voice</h1>
-    <p class="subtitle">Local browser voice link to VideoSDK + Gemini agent</p>
+  <header class="hud-header">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div class="brand-text">
+        <h1 class="brand-title">J.A.R.V.I.S</h1>
+        <p class="brand-subtitle">Voice Interface • VideoSDK + Gemini Live</p>
+      </div>
+    </div>
 
-    <div class="status-row">
+    <div class="status-pill" aria-live="polite">
       <span id="statusDot" class="dot"></span>
       <span id="statusText">Disconnected</span>
     </div>
+  </header>
 
+  <main class="orb-stage">
+    <div id="aiOrb" class="orb-shell" data-state="idle" aria-hidden="true">
+      <div class="orb-ambient"></div>
+      <div class="orb-ring orb-ring--outer"></div>
+      <div class="orb-ring orb-ring--inner"></div>
+      <div class="orb-ring orb-ring--pulse"></div>
+      <div class="orb-core"></div>
+    </div>
+    <div id="orbPhaseBadge" class="phase-badge" data-state="idle">STANDBY</div>
+  </main>
+
+  <section class="control-dock" aria-label="Voice controls">
     <div class="field">
       <label for="micSelect">Microphone</label>
       <select id="micSelect" disabled>
@@ -147,13 +595,13 @@
 
     <div class="controls">
       <button id="connectBtn" class="primary" type="button">Connect</button>
-      <button id="disconnectBtn" class="danger" type="button" disabled>Disconnect</button>
       <button id="micBtn" class="wide" type="button" disabled>Mute Mic</button>
+      <button id="disconnectBtn" class="danger" type="button" disabled>Disconnect</button>
     </div>
 
     <div id="metaText" class="meta"></div>
     <div id="audioContainer" hidden></div>
-  </main>
+  </section>
 
   <script src="https://sdk.videosdk.live/js-sdk/1.2.0/videosdk.js"></script>
   <script>
@@ -165,6 +613,8 @@
     const statusText = document.getElementById("statusText");
     const metaText = document.getElementById("metaText");
     const audioContainer = document.getElementById("audioContainer");
+    const aiOrb = document.getElementById("aiOrb");
+    const orbPhaseBadge = document.getElementById("orbPhaseBadge");
 
     let meeting = null;
     let isConnecting = false;
@@ -175,9 +625,290 @@
     let activeCustomTrack = null;
     let activeRoomId = "";
 
+    const ORB_PHASE_LABELS = {
+      idle: "STANDBY",
+      connecting: "CONNECTING",
+      listening: "LISTENING",
+      thinking: "THINKING",
+      speaking: "SPEAKING",
+      muted: "MUTED",
+      error: "ERROR",
+    };
+
+    let audioTelemetryCtx = null;
+    let localAnalyserEntry = null;
+    const remoteAnalyserEntries = new Map();
+    let orbAnimationFrameId = null;
+    let lastStatusState = "";
+    let lastLocalSpeechAt = 0;
+    let lastRemoteSpeechAt = 0;
+    let isLocalSpeechActive = false;
+    let smoothedAudioLevel = 0;
+
+    function setOrbVisualState(nextState) {
+      const normalized = ORB_PHASE_LABELS[nextState] ? nextState : "idle";
+      if (aiOrb && aiOrb.dataset.state !== normalized) {
+        aiOrb.dataset.state = normalized;
+      }
+      if (orbPhaseBadge) {
+        if (orbPhaseBadge.dataset.state !== normalized) {
+          orbPhaseBadge.dataset.state = normalized;
+        }
+        const nextLabel = ORB_PHASE_LABELS[normalized];
+        if (orbPhaseBadge.textContent !== nextLabel) {
+          orbPhaseBadge.textContent = nextLabel;
+        }
+      }
+    }
+
+    function setOrbAudioLevel(level) {
+      if (!aiOrb) {
+        return;
+      }
+      const clamped = Math.max(0, Math.min(1, level));
+      aiOrb.style.setProperty("--audio-level", clamped.toFixed(3));
+    }
+
+    function ensureTelemetryAudioContext() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) {
+        return null;
+      }
+      try {
+        if (!audioTelemetryCtx || audioTelemetryCtx.state === "closed") {
+          audioTelemetryCtx = new AudioCtx();
+        }
+        if (audioTelemetryCtx.state === "suspended") {
+          audioTelemetryCtx.resume().catch(() => {});
+        }
+        return audioTelemetryCtx;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function createReadOnlyAnalyser(track) {
+      if (!track || track.readyState !== "live") {
+        return null;
+      }
+      const ctx = ensureTelemetryAudioContext();
+      if (!ctx) {
+        return null;
+      }
+      try {
+        const stream = new MediaStream([track]);
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.72;
+        // Read-only tap: never connect source/analyser to ctx.destination.
+        source.connect(analyser);
+        return {
+          trackId: track.id,
+          source,
+          analyser,
+          buffer: new Uint8Array(analyser.fftSize),
+        };
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function detachAnalyserEntry(entry) {
+      if (!entry) {
+        return;
+      }
+      try {
+        entry.source.disconnect();
+      } catch (_) {}
+      try {
+        entry.analyser.disconnect();
+      } catch (_) {}
+    }
+
+    function computeAnalyserRms(entry) {
+      if (!entry) {
+        return 0;
+      }
+      try {
+        entry.analyser.getByteTimeDomainData(entry.buffer);
+        let sumSquares = 0;
+        for (let i = 0; i < entry.buffer.length; i += 1) {
+          const normalized = (entry.buffer[i] - 128) / 128;
+          sumSquares += normalized * normalized;
+        }
+        return Math.sqrt(sumSquares / entry.buffer.length);
+      } catch (_) {
+        return 0;
+      }
+    }
+
+    function ensureOrbLoopRunning() {
+      if (orbAnimationFrameId !== null) {
+        return;
+      }
+      const tick = () => {
+        if (!isConnected && !isConnecting) {
+          orbAnimationFrameId = null;
+          smoothedAudioLevel = 0;
+          setOrbAudioLevel(0);
+          return;
+        }
+        updateOrbVisualsNow();
+        orbAnimationFrameId = window.requestAnimationFrame(tick);
+      };
+      orbAnimationFrameId = window.requestAnimationFrame(tick);
+    }
+
+    function attachLocalAnalyser(track) {
+      if (!track || track.readyState !== "live") {
+        detachLocalAnalyser();
+        return;
+      }
+      if (localAnalyserEntry && localAnalyserEntry.trackId === track.id) {
+        ensureOrbLoopRunning();
+        return;
+      }
+      detachLocalAnalyser();
+      localAnalyserEntry = createReadOnlyAnalyser(track);
+      ensureOrbLoopRunning();
+    }
+
+    function detachLocalAnalyser() {
+      if (localAnalyserEntry) {
+        detachAnalyserEntry(localAnalyserEntry);
+        localAnalyserEntry = null;
+      }
+      isLocalSpeechActive = false;
+    }
+
+    function attachRemoteAnalyser(participantId, track) {
+      if (!participantId || !track || track.readyState !== "live") {
+        return;
+      }
+      const existing = remoteAnalyserEntries.get(participantId);
+      if (existing && existing.trackId === track.id) {
+        ensureOrbLoopRunning();
+        return;
+      }
+      detachRemoteAnalyser(participantId);
+      const entry = createReadOnlyAnalyser(track);
+      if (entry) {
+        remoteAnalyserEntries.set(participantId, entry);
+      }
+      ensureOrbLoopRunning();
+    }
+
+    function detachRemoteAnalyser(participantId) {
+      const existing = remoteAnalyserEntries.get(participantId);
+      if (existing) {
+        detachAnalyserEntry(existing);
+        remoteAnalyserEntries.delete(participantId);
+      }
+    }
+
+    function clearRemoteAnalysers() {
+      remoteAnalyserEntries.forEach((entry) => detachAnalyserEntry(entry));
+      remoteAnalyserEntries.clear();
+    }
+
+    function updateOrbVisualsNow() {
+      const now = performance.now();
+
+      if (lastStatusState === "error" && !isConnected && !isConnecting) {
+        smoothedAudioLevel = 0;
+        setOrbAudioLevel(0);
+        setOrbVisualState("error");
+        return;
+      }
+
+      if (isConnecting) {
+        smoothedAudioLevel = 0;
+        setOrbAudioLevel(0);
+        setOrbVisualState("connecting");
+        return;
+      }
+
+      if (!isConnected) {
+        smoothedAudioLevel = 0;
+        setOrbAudioLevel(0);
+        setOrbVisualState("idle");
+        return;
+      }
+
+      let remotePeak = 0;
+      remoteAnalyserEntries.forEach((entry) => {
+        const rms = computeAnalyserRms(entry);
+        if (rms > remotePeak) {
+          remotePeak = rms;
+        }
+      });
+
+      const localPeak = !isMicMuted ? computeAnalyserRms(localAnalyserEntry) : 0;
+
+      if (remotePeak > 0.022) {
+        lastRemoteSpeechAt = now;
+      }
+
+      if (localPeak > 0.032) {
+        isLocalSpeechActive = true;
+        lastLocalSpeechAt = now;
+      } else if (localPeak < 0.018) {
+        isLocalSpeechActive = false;
+      }
+
+      let nextState = "listening";
+      let targetLevel = 0;
+
+      if (remotePeak > 0.022 || (lastRemoteSpeechAt > 0 && now - lastRemoteSpeechAt < 360)) {
+        nextState = "speaking";
+        targetLevel = Math.min(1, remotePeak * 4.8);
+      } else if (
+        // Approximate browser-side transition state between local speech end and remote audio reply.
+        !isMicMuted &&
+        !isLocalSpeechActive &&
+        lastLocalSpeechAt > lastRemoteSpeechAt &&
+        now - lastLocalSpeechAt > 350 &&
+        now - lastLocalSpeechAt < 2800
+      ) {
+        nextState = "thinking";
+        targetLevel = 0.22;
+      } else if (isMicMuted) {
+        nextState = "muted";
+        targetLevel = 0;
+      } else {
+        nextState = "listening";
+        targetLevel = Math.min(1, localPeak * 4.5);
+      }
+
+      smoothedAudioLevel = smoothedAudioLevel * 0.72 + targetLevel * 0.28;
+      setOrbAudioLevel(smoothedAudioLevel);
+      setOrbVisualState(nextState);
+    }
+
+    function teardownAudioTelemetry() {
+      if (orbAnimationFrameId !== null) {
+        window.cancelAnimationFrame(orbAnimationFrameId);
+        orbAnimationFrameId = null;
+      }
+      detachLocalAnalyser();
+      clearRemoteAnalysers();
+      lastLocalSpeechAt = 0;
+      lastRemoteSpeechAt = 0;
+      isLocalSpeechActive = false;
+      smoothedAudioLevel = 0;
+      setOrbAudioLevel(0);
+      if (audioTelemetryCtx && audioTelemetryCtx.state !== "closed") {
+        audioTelemetryCtx.close().catch(() => {});
+      }
+      audioTelemetryCtx = null;
+    }
+
     function setStatus(label, state = "") {
       statusText.textContent = label;
       statusDot.className = state ? `dot ${state}` : "dot";
+      lastStatusState = state || "";
+      updateOrbVisualsNow();
     }
 
     function stopMediaStream(stream) {
@@ -225,12 +956,14 @@
 
       if (isConnected && targetMeeting === meeting) {
         if (liveAudioStream) {
+          attachLocalAnalyser(liveAudioStream.track);
           setStatus("Connected (Mic active)", "connected");
           if (overrideMeta === null) {
             const label = (liveAudioStream.track && liveAudioStream.track.label) || getSelectedMicLabel();
             metaText.textContent = `Room: ${activeRoomId} | Mic: ${label}`;
           }
         } else {
+          detachLocalAnalyser();
           setStatus("Connected (Mic inactive)", "connected");
           if (overrideMeta === null) {
             metaText.textContent = `Room: ${activeRoomId} | Mic not publishing`;
@@ -241,6 +974,7 @@
         metaText.textContent = overrideMeta;
       }
       updateButtons();
+      updateOrbVisualsNow();
     }
 
     async function requestAndLoadMicrophones() {
@@ -303,17 +1037,19 @@
         encoderConfig: "speech_standard",
         noiseConfig: {
           echoCancellation: true,
-          autoGainControl: true,
+          autoGainControl: false,
           noiseSuppression: true,
         },
       });
     }
 
     function clearAudioElements() {
+      clearRemoteAnalysers();
       audioContainer.innerHTML = "";
     }
 
     function removeParticipantAudio(participantId) {
+      detachRemoteAnalyser(participantId);
       const existing = document.getElementById(`audio-${participantId}`);
       if (existing) {
         existing.srcObject = null;
@@ -335,6 +1071,7 @@
       audioEl.play().catch((err) => {
         metaText.textContent = `Audio playback blocked: ${err.message}`;
       });
+      attachRemoteAnalyser(participant.id, stream.track);
     }
 
     function bindParticipant(participant) {
@@ -405,6 +1142,8 @@
       isConnecting = true;
       metaText.textContent = "";
       updateButtons();
+      ensureTelemetryAudioContext();
+      ensureOrbLoopRunning();
 
       try {
         setStatus("Checking microphone...", "connecting");
@@ -487,6 +1226,7 @@
           isMicMuted = true;
           isMicTransitioning = false;
           activeRoomId = "";
+          teardownAudioTelemetry();
           clearAudioElements();
           setStatus("Disconnected");
           metaText.textContent = "";
@@ -520,6 +1260,7 @@
         }
         stopMediaStream(activeCustomTrack);
         activeCustomTrack = null;
+        teardownAudioTelemetry();
         clearAudioElements();
         setStatus((err && err.message) || "Connection failed", "error");
         updateButtons();
@@ -547,6 +1288,7 @@
       } finally {
         stopMediaStream(activeCustomTrack);
         activeCustomTrack = null;
+        teardownAudioTelemetry();
         await notifyServerDisconnect();
         setStatus("Disconnected");
         metaText.textContent = "";
@@ -632,11 +1374,13 @@
         }
         stopMediaStream(activeCustomTrack);
         activeCustomTrack = null;
+        teardownAudioTelemetry();
         navigator.sendBeacon("/api/disconnect");
       }
     });
 
     updateButtons();
+    updateOrbVisualsNow();
   </script>
 </body>
 </html>
