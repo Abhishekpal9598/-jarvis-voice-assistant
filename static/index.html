@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jarvis Voice Interface</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1020;
+      --panel: #131b31;
+      --border: #273356;
+      --text: #e8eefc;
+      --muted: #9aa8cc;
+      --accent: #4f7cff;
+      --danger: #d9534f;
+      --ok: #37b26c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.35rem;
+      font-weight: 600;
+    }
+    .subtitle {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.02);
+      margin-bottom: 18px;
+      font-size: 0.95rem;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex: 0 0 auto;
+    }
+    .dot.connected { background: var(--ok); }
+    .dot.connecting { background: var(--accent); }
+    .dot.error { background: var(--danger); }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--text);
+      background: #1b2544;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.danger {
+      background: rgba(217, 83, 79, 0.16);
+      border-color: rgba(217, 83, 79, 0.5);
+    }
+    button.wide {
+      grid-column: 1 / -1;
+    }
+    button:disabled,
+    select:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .field {
+      margin-bottom: 14px;
+    }
+    .field label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    select {
+      width: 100%;
+      appearance: none;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.92rem;
+      color: var(--text);
+      background: #1b2544;
+      cursor: pointer;
+    }
+    .meta {
+      margin-top: 14px;
+      font-size: 0.84rem;
+      color: var(--muted);
+      min-height: 1.2em;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Jarvis Voice</h1>
+    <p class="subtitle">Local browser voice link to VideoSDK + Gemini agent</p>
+
+    <div class="status-row">
+      <span id="statusDot" class="dot"></span>
+      <span id="statusText">Disconnected</span>
+    </div>
+
+    <div class="field">
+      <label for="micSelect">Microphone</label>
+      <select id="micSelect" disabled>
+        <option value="">Connect to load microphones</option>
+      </select>
+    </div>
+
+    <div class="controls">
+      <button id="connectBtn" class="primary" type="button">Connect</button>
+      <button id="disconnectBtn" class="danger" type="button" disabled>Disconnect</button>
+      <button id="micBtn" class="wide" type="button" disabled>Mute Mic</button>
+    </div>
+
+    <div id="metaText" class="meta"></div>
+    <div id="audioContainer" hidden></div>
+  </main>
+
+  <script src="https://sdk.videosdk.live/js-sdk/1.2.0/videosdk.js"></script>
+  <script>
+    const connectBtn = document.getElementById("connectBtn");
+    const disconnectBtn = document.getElementById("disconnectBtn");
+    const micBtn = document.getElementById("micBtn");
+    const micSelect = document.getElementById("micSelect");
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const metaText = document.getElementById("metaText");
+    const audioContainer = document.getElementById("audioContainer");
+
+    let meeting = null;
+    let isConnecting = false;
+    let isConnected = false;
+    let isMicMuted = true;
+    let isMicTransitioning = false;
+    let hasLoadedMics = false;
+    let activeCustomTrack = null;
+    let activeRoomId = "";
+
+    function setStatus(label, state = "") {
+      statusText.textContent = label;
+      statusDot.className = state ? `dot ${state}` : "dot";
+    }
+
+    function stopMediaStream(stream) {
+      if (!stream || typeof stream.getTracks !== "function") {
+        return;
+      }
+      stream.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch (_) {
+          // Ignore track cleanup errors.
+        }
+      });
+    }
+
+    function getSelectedMicLabel() {
+      const option = micSelect.options[micSelect.selectedIndex];
+      return option ? option.textContent : "Default microphone";
+    }
+
+    function getLiveLocalAudioStream(targetMeeting = meeting) {
+      const local = targetMeeting && targetMeeting.localParticipant;
+      if (!local || !local.streams || typeof local.streams.values !== "function") {
+        return null;
+      }
+      for (const stream of local.streams.values()) {
+        if (stream && stream.kind === "audio" && stream.track && stream.track.readyState === "live") {
+          return stream;
+        }
+      }
+      return null;
+    }
+
+    function updateButtons() {
+      connectBtn.disabled = isConnecting || isConnected || meeting !== null;
+      disconnectBtn.disabled = !isConnecting && !isConnected && meeting === null;
+      micBtn.disabled = !isConnected || isMicTransitioning;
+      micBtn.textContent = !isConnected ? "Mute Mic" : (isMicMuted ? "Unmute Mic" : "Mute Mic");
+      micSelect.disabled = !hasLoadedMics || isConnecting || isMicTransitioning;
+    }
+
+    function syncLocalMicState(targetMeeting = meeting, overrideMeta = null) {
+      const liveAudioStream = getLiveLocalAudioStream(targetMeeting);
+      isMicMuted = !liveAudioStream;
+
+      if (isConnected && targetMeeting === meeting) {
+        if (liveAudioStream) {
+          setStatus("Connected (Mic active)", "connected");
+          if (overrideMeta === null) {
+            const label = (liveAudioStream.track && liveAudioStream.track.label) || getSelectedMicLabel();
+            metaText.textContent = `Room: ${activeRoomId} | Mic: ${label}`;
+          }
+        } else {
+          setStatus("Connected (Mic inactive)", "connected");
+          if (overrideMeta === null) {
+            metaText.textContent = `Room: ${activeRoomId} | Mic not publishing`;
+          }
+        }
+      }
+      if (overrideMeta !== null) {
+        metaText.textContent = overrideMeta;
+      }
+      updateButtons();
+    }
+
+    async function requestAndLoadMicrophones() {
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+        throw new Error("Microphone API is unavailable in this browser.");
+      }
+
+      let tempStream = null;
+      try {
+        tempStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      } catch (err) {
+        if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError" || err.name === "SecurityError")) {
+          throw new Error("Microphone permission denied. Allow mic access and try again.");
+        }
+        if (err && (err.name === "NotFoundError" || err.name === "DevicesNotFoundError")) {
+          throw new Error("No microphone device found.");
+        }
+        throw new Error((err && err.message) || "Could not access microphone.");
+      } finally {
+        stopMediaStream(tempStream);
+      }
+
+      const devices = await window.VideoSDK.getMicrophones();
+      const usableMics = Array.isArray(devices)
+        ? devices.filter((device) => device && device.deviceId)
+        : [];
+
+      const previousMicId = micSelect.value;
+      micSelect.innerHTML = "";
+
+      if (usableMics.length === 0) {
+        hasLoadedMics = false;
+        const emptyOption = document.createElement("option");
+        emptyOption.value = "";
+        emptyOption.textContent = "No microphone found";
+        micSelect.appendChild(emptyOption);
+        updateButtons();
+        throw new Error("No microphone device found.");
+      }
+
+      usableMics.forEach((mic, index) => {
+        const option = document.createElement("option");
+        option.value = mic.deviceId;
+        option.textContent = mic.label || `Microphone ${index + 1}`;
+        micSelect.appendChild(option);
+      });
+
+      const hasPrevious = usableMics.some((mic) => mic.deviceId === previousMicId);
+      micSelect.value = hasPrevious ? previousMicId : usableMics[0].deviceId;
+      hasLoadedMics = true;
+      updateButtons();
+    }
+
+    async function createSelectedMicTrack(microphoneId = micSelect.value) {
+      if (!microphoneId) {
+        throw new Error("No microphone selected.");
+      }
+      return window.VideoSDK.createMicrophoneAudioTrack({
+        microphoneId,
+        encoderConfig: "speech_standard",
+        noiseConfig: {
+          echoCancellation: true,
+          autoGainControl: true,
+          noiseSuppression: true,
+        },
+      });
+    }
+
+    function clearAudioElements() {
+      audioContainer.innerHTML = "";
+    }
+
+    function removeParticipantAudio(participantId) {
+      const existing = document.getElementById(`audio-${participantId}`);
+      if (existing) {
+        existing.srcObject = null;
+        existing.remove();
+      }
+    }
+
+    function attachAudioStream(stream, participant) {
+      if (!stream || stream.kind !== "audio" || !stream.track) {
+        return;
+      }
+      removeParticipantAudio(participant.id);
+      const audioEl = document.createElement("audio");
+      audioEl.id = `audio-${participant.id}`;
+      audioEl.autoplay = true;
+      audioEl.playsInline = true;
+      audioEl.srcObject = new MediaStream([stream.track]);
+      audioContainer.appendChild(audioEl);
+      audioEl.play().catch((err) => {
+        metaText.textContent = `Audio playback blocked: ${err.message}`;
+      });
+    }
+
+    function bindParticipant(participant) {
+      if (!participant || (meeting && meeting.localParticipant && participant.id === meeting.localParticipant.id)) {
+        return;
+      }
+      if (participant.streams && typeof participant.streams.forEach === "function") {
+        participant.streams.forEach((stream) => {
+          if (stream.kind === "audio") {
+            attachAudioStream(stream, participant);
+          }
+        });
+      }
+      participant.on("stream-enabled", (stream) => {
+        if (stream.kind === "audio") {
+          attachAudioStream(stream, participant);
+        }
+      });
+      participant.on("stream-disabled", (stream) => {
+        if (stream.kind === "audio") {
+          removeParticipantAudio(participant.id);
+        }
+      });
+    }
+
+    function bindLocalParticipant(localParticipant, targetMeeting) {
+      if (!localParticipant || typeof localParticipant.on !== "function") {
+        return;
+      }
+      localParticipant.on("stream-enabled", (stream) => {
+        if (meeting !== targetMeeting || !stream || stream.kind !== "audio") {
+          return;
+        }
+        if (stream.track && typeof stream.track.addEventListener === "function") {
+          stream.track.addEventListener("ended", () => {
+            if (meeting === targetMeeting) {
+              syncLocalMicState(targetMeeting);
+            }
+          }, { once: true });
+        }
+        syncLocalMicState(targetMeeting);
+      });
+      localParticipant.on("stream-disabled", (stream) => {
+        if (meeting !== targetMeeting || !stream || stream.kind !== "audio") {
+          return;
+        }
+        syncLocalMicState(targetMeeting);
+      });
+    }
+
+    async function notifyServerDisconnect() {
+      try {
+        await fetch("/api/disconnect", { method: "POST" });
+      } catch (_) {
+        // Ignore network errors during teardown.
+      }
+    }
+
+    async function connectVoice() {
+      if (meeting || isConnecting) {
+        return;
+      }
+      if (typeof window.VideoSDK === "undefined") {
+        setStatus("VideoSDK JS SDK failed to load", "error");
+        return;
+      }
+
+      isConnecting = true;
+      metaText.textContent = "";
+      updateButtons();
+
+      try {
+        setStatus("Checking microphone...", "connecting");
+        await requestAndLoadMicrophones();
+        if (!isConnecting) {
+          return;
+        }
+
+        const initialMicTrack = await createSelectedMicTrack(micSelect.value);
+        activeCustomTrack = initialMicTrack;
+        if (!isConnecting) {
+          stopMediaStream(activeCustomTrack);
+          activeCustomTrack = null;
+          return;
+        }
+
+        setStatus("Starting session...", "connecting");
+        const res = await fetch("/api/session", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Session request failed");
+        }
+        if (!isConnecting) {
+          stopMediaStream(activeCustomTrack);
+          activeCustomTrack = null;
+          await notifyServerDisconnect();
+          return;
+        }
+
+        window.VideoSDK.config(data.token);
+        const currentMeeting = window.VideoSDK.initMeeting({
+          meetingId: data.roomId,
+          participantId: data.participantId,
+          name: "Local User",
+          micEnabled: true,
+          webcamEnabled: false,
+          mode: "SEND_AND_RECV",
+          customMicrophoneAudioTrack: initialMicTrack,
+        });
+
+        meeting = currentMeeting;
+        activeRoomId = data.roomId;
+        isMicMuted = true;
+        updateButtons();
+
+        bindLocalParticipant(currentMeeting.localParticipant, currentMeeting);
+
+        currentMeeting.on("meeting-joined", () => {
+          if (meeting !== currentMeeting) {
+            return;
+          }
+          isConnecting = false;
+          isConnected = true;
+          syncLocalMicState(currentMeeting);
+
+          if (currentMeeting.participants && typeof currentMeeting.participants.forEach === "function") {
+            currentMeeting.participants.forEach((participant) => {
+              bindParticipant(participant);
+            });
+          }
+        });
+
+        currentMeeting.on("participant-joined", (participant) => {
+          bindParticipant(participant);
+        });
+
+        currentMeeting.on("participant-left", (participant) => {
+          removeParticipantAudio(participant.id);
+        });
+
+        currentMeeting.on("meeting-left", () => {
+          if (meeting !== currentMeeting) {
+            return;
+          }
+          meeting = null;
+          stopMediaStream(activeCustomTrack);
+          activeCustomTrack = null;
+          isConnecting = false;
+          isConnected = false;
+          isMicMuted = true;
+          isMicTransitioning = false;
+          activeRoomId = "";
+          clearAudioElements();
+          setStatus("Disconnected");
+          metaText.textContent = "";
+          updateButtons();
+        });
+
+        currentMeeting.on("error", (err) => {
+          const message = err && err.message ? err.message : "VideoSDK error";
+          if (isConnected && meeting === currentMeeting) {
+            syncLocalMicState(currentMeeting, `Error: ${message}`);
+          } else {
+            setStatus(message, "error");
+          }
+        });
+
+        await currentMeeting.join();
+      } catch (err) {
+        const failedMeeting = meeting;
+        meeting = null;
+        isConnecting = false;
+        isConnected = false;
+        isMicMuted = true;
+        isMicTransitioning = false;
+        activeRoomId = "";
+        if (failedMeeting) {
+          try {
+            failedMeeting.leave();
+          } catch (_) {
+            // Ignore leave errors after failed join.
+          }
+        }
+        stopMediaStream(activeCustomTrack);
+        activeCustomTrack = null;
+        clearAudioElements();
+        setStatus((err && err.message) || "Connection failed", "error");
+        updateButtons();
+        await notifyServerDisconnect();
+      }
+    }
+
+    async function disconnectVoice() {
+      setStatus("Disconnecting...", "connecting");
+      isConnecting = false;
+      isConnected = false;
+      isMicMuted = true;
+      isMicTransitioning = false;
+      activeRoomId = "";
+
+      const currentMeeting = meeting;
+      meeting = null;
+      clearAudioElements();
+      updateButtons();
+
+      try {
+        if (currentMeeting) {
+          currentMeeting.leave();
+        }
+      } finally {
+        stopMediaStream(activeCustomTrack);
+        activeCustomTrack = null;
+        await notifyServerDisconnect();
+        setStatus("Disconnected");
+        metaText.textContent = "";
+        updateButtons();
+      }
+    }
+
+    async function runMicTransition(label, fn) {
+      if (!meeting || !isConnected || isMicTransitioning) {
+        return;
+      }
+      isMicTransitioning = true;
+      updateButtons();
+
+      let pendingTrack = null;
+      let errorMeta = null;
+      try {
+        await fn((track) => {
+          pendingTrack = track;
+        });
+      } catch (err) {
+        if (pendingTrack && pendingTrack !== activeCustomTrack) {
+          stopMediaStream(pendingTrack);
+        }
+        errorMeta = `${label} failed: ${(err && err.message) || "Unknown error"}`;
+      } finally {
+        isMicTransitioning = false;
+        if (meeting && isConnected) {
+          syncLocalMicState(meeting, errorMeta);
+        } else {
+          if (errorMeta) {
+            metaText.textContent = errorMeta;
+          }
+          updateButtons();
+        }
+      }
+    }
+
+    async function toggleMic() {
+      await runMicTransition("Mic toggle", async (setPendingTrack) => {
+        if (getLiveLocalAudioStream(meeting)) {
+          await meeting.muteMic();
+          stopMediaStream(activeCustomTrack);
+          activeCustomTrack = null;
+          return;
+        }
+        const nextTrack = await createSelectedMicTrack(micSelect.value);
+        setPendingTrack(nextTrack);
+        await meeting.unmuteMic(nextTrack);
+        activeCustomTrack = nextTrack;
+      });
+    }
+
+    async function handleMicSelectionChange() {
+      if (!meeting || !isConnected || isMicTransitioning) {
+        return;
+      }
+      if (!getLiveLocalAudioStream(meeting)) {
+        metaText.textContent = `Room: ${activeRoomId} | Selected mic for next unmute: ${getSelectedMicLabel()}`;
+        return;
+      }
+      await runMicTransition("Mic switch", async (setPendingTrack) => {
+        const previousTrack = activeCustomTrack;
+        const nextTrack = await createSelectedMicTrack(micSelect.value);
+        setPendingTrack(nextTrack);
+        await meeting.changeMic(nextTrack);
+        activeCustomTrack = nextTrack;
+        if (previousTrack && previousTrack !== nextTrack) {
+          stopMediaStream(previousTrack);
+        }
+      });
+    }
+
+    connectBtn.addEventListener("click", connectVoice);
+    disconnectBtn.addEventListener("click", disconnectVoice);
+    micBtn.addEventListener("click", toggleMic);
+    micSelect.addEventListener("change", handleMicSelectionChange);
+
+    window.addEventListener("beforeunload", () => {
+      if (meeting || isConnected || isConnecting) {
+        if (meeting) {
+          try { meeting.leave(); } catch (_) {}
+        }
+        stopMediaStream(activeCustomTrack);
+        activeCustomTrack = null;
+        navigator.sendBeacon("/api/disconnect");
+      }
+    });
+
+    updateButtons();
+  </script>
+</body>
+</html>

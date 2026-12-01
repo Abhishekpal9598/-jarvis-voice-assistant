@@ -1,0 +1,8 @@
+videosdk-agents==1.0.26
+videosdk-plugins-google==1.0.26
+python-dotenv==1.2.4
+requests==2.31.0
+uvicorn==0.54.0
+starlette==1.10.0
+PyJWT==2.15.1
+google-genai==3.6.1

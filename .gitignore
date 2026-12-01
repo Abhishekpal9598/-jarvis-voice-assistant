@@ -1,0 +1,48 @@
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Virtual environments
+env/
+.venv/
+venv/
+ENV/
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Distribution / packaging / build
+.dist/
+dist/
+build/
+develop-eggs/
+eggs/
+.eggs/
+*.egg-info/
+*.egg
+*.whl
+*.so
+
+# Coverage & test artifacts
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Logs & backups
+*.log
+*.backup
+*.bak
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
